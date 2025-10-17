@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Broker Info Manager</title>
+    <link rel="icon" type="image/png" href="favicon.ico">
+    <style>
+        body {
+            font-family: Inter, system-ui, Segoe UI, Roboto, Arial;
+            margin: 20px;
+            background: linear-gradient(135deg, #e0f7fa, #ffffff);
+            color: #0f172a;
+            transition: background 0.5s ease, color 0.5s ease;
+        }
+
+        h1 {
+            font-size: 20px;
+            color: #0ea5a4;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .top-bar a {
+            text-decoration: none;
+            font-size: 14px;
+            color: #0ea5a4;
+            font-weight: 600;
+        }
+
+        .top-bar a:hover {
+            color: #028090;
+        }
+
+        .info-bar {
+            background: #e0f2f1;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            transition: background 0.5s ease;
+        }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+
+
+        input,
+        textarea {
+            width: 100%;
+            padding: 8px;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            background: #f8f9fa;
+            transition: background 0.3s ease, color 0.3s ease;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 60px;
+        }
+
+        button {
+            padding: 8px 12px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            background: #0ea5a4;
+            color: white;
+            transition: transform 0.2s ease, background 0.3s ease;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            background: #028090;
+        }
+
+        button.secondary {
+            background: #64748b;
+        }
+
+        button.secondary:hover {
+            background: #475569;
+        }
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        #brokerList {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .broker-card {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 12px;
+            box-shadow: 0 2px 6px rgba(2, 6, 23, 0.08);
+            width: 300px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            transition: transform 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
+        }
+
+        .broker-card:hover {
+            transform: scale(1.02);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            background: #f1f5f9;
+        }
+
+        .broker-actions {
+            margin-top: 10px;
+            display: flex;
+            gap: 8px;
+        }
+
+        /* --- Dark Mode --- */
+        body.dark-mode {
+            background: linear-gradient(135deg, #0f172a, #1e293b);
+            color: #e2e8f0;
+        }
+
+        body.dark-mode h1 {
+            color: #38bdf8;
+        }
+
+        body.dark-mode .info-bar {
+            background: #1e293b;
+        }
+
+        body.dark-mode input,
+        body.dark-mode textarea {
+            background: #334155;
+            color: #e2e8f0;
+            border: 1px solid #475569;
+        }
+
+        body.dark-mode input::placeholder,
+        body.dark-mode textarea::placeholder {
+            color: #94a3b8;
+        }
+
+        body.dark-mode button {
+            background: #334155;
+            color: #e2e8f0;
+        }
+
+        body.dark-mode button:hover {
+            background: #475569;
+        }
+
+        body.dark-mode .broker-card {
+            background: #1e293b;
+            color: #e2e8f0;
+            box-shadow: 0 2px 6px rgba(255, 255, 255, 0.08);
+        }
+
+        body.dark-mode .broker-card:hover {
+            background: #334155;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="top-bar">
+        <h1>Broker Info Manager</h1>
+        <div id="timezones" style="font-size:14px; opacity:0.85; margin-top:4px;"></div>
+
+        <div style="display:flex; gap:10px; align-items:center;">
+            <a href="index.html">📦 Load Organizer</a>
+            <button id="themeToggle" class="secondary">🌙 Night Mode</button>
+        </div>
+    </div>
+
+    <div class="info-bar">
+        <form id="brokerForm">
+            <input id="brokerName" type="text" placeholder="Broker Name" required>
+            <input id="brokerMC" type="text" placeholder="Broker MC#">
+            <input id="mcReq" type="text" placeholder="MC Requirement">
+            <input id="contact" type="text" placeholder="Contact Info">
+            <textarea id="notes" placeholder="Notes / Comments"></textarea>
+            <button type="submit" id="saveBtn">Save Broker</button>
+        </form>
+    </div>
+
+    <div class="controls">
+        <button id="exportBtn">Export Brokers</button>
+        <input type="file" id="importFile" accept="application/json" style="display:none;">
+        <button id="importBtn" class="secondary">Import Brokers</button>
+        <button id="clearAllBtn" class="secondary">Clear All</button>
+    </div>
+
+    <div id="brokerList"></div>
+
+    <script>
+        const form = document.getElementById('brokerForm');
+        const brokerList = document.getElementById('brokerList');
+        const saveBtn = document.getElementById('saveBtn');
+
+        let editIndex = null;
+
+        // --- Theme Toggle (shared with index.html) ---
+        const themeToggle = document.getElementById("themeToggle");
+        function applyTheme(isDark) {
+            document.body.classList.toggle("dark-mode", isDark);
+            themeToggle.textContent = isDark ? "☀️ Light Mode" : "🌙 Night Mode";
+        }
+        const savedTheme = localStorage.getItem("theme") === "dark";
+        applyTheme(savedTheme);
+        themeToggle.addEventListener("click", () => {
+            const isDark = !document.body.classList.contains("dark-mode");
+            applyTheme(isDark);
+            localStorage.setItem("theme", isDark ? "dark" : "light");
+        });
+
+        // --- Storage ---
+        function getBrokers() {
+            return JSON.parse(localStorage.getItem("brokers") || "[]");
+        }
+
+        function saveBrokers(brokers) {
+            localStorage.setItem("brokers", JSON.stringify(brokers));
+            renderBrokers();
+        }
+
+        // --- Render Cards ---
+        function renderBrokers() {
+            const brokers = getBrokers();
+            brokerList.innerHTML = "";
+            if (brokers.length === 0) {
+                brokerList.innerHTML = "<p style='opacity:0.7;'>No brokers saved yet.</p>";
+                return;
+            }
+            brokers.forEach((b, i) => {
+                const card = document.createElement("div");
+                card.className = "broker-card";
+                card.innerHTML = `
+          <div>
+            <strong>${b.name}</strong><br>
+            <small>MC#:</small> ${b.mcNumber || "-"}<br>
+            <small>MC Requirement:</small> ${b.mc || "-"}<br>
+            <small>Contact:</small> ${b.contact || "-"}<br>
+            <small>Notes:</small> ${b.notes || "-"}
+          </div>
+          <div class="broker-actions">
+            <button onclick="editBroker(${i})">Edit</button>
+            <button class="secondary" onclick="deleteBroker(${i})">Delete</button>
+          </div>`;
+                brokerList.appendChild(card);
+            });
+        }
+
+        // --- Add / Update Broker ---
+        form.addEventListener("submit", e => {
+            e.preventDefault();
+            const broker = {
+                name: brokerName.value.trim(),
+                mcNumber: brokerMC.value.trim(),
+                mc: mcReq.value.trim(),
+                contact: contact.value.trim(),
+                notes: notes.value.trim()
+            };
+            if (!broker.name) return alert("Broker name is required!");
+
+            const brokers = getBrokers();
+
+            // 🚫 Prevent duplicate (same name + MC#)
+            const alreadyExists = brokers.some(b =>
+                b.name.toLowerCase() === broker.name.toLowerCase() &&
+                b.mcNumber.toLowerCase() === broker.mcNumber.toLowerCase()
+            );
+            if (alreadyExists && editIndex === null) {
+                alert("This broker is already saved!");
+                return;
+            }
+
+            if (editIndex !== null) {
+                brokers[editIndex] = broker;
+                editIndex = null;
+                saveBtn.textContent = "Save Broker";
+            } else {
+                brokers.unshift(broker);
+            }
+
+            saveBrokers(brokers);
+            form.reset();
+        });
+
+
+        // --- Edit Broker ---
+        window.editBroker = function (index) {
+            const brokers = getBrokers();
+            const b = brokers[index];
+            brokerName.value = b.name;
+            brokerMC.value = b.mcNumber || "";
+            mcReq.value = b.mc || "";
+            contact.value = b.contact || "";
+            notes.value = b.notes || "";
+            editIndex = index;
+            saveBtn.textContent = "Update Broker";
+        }
+
+        // --- Delete Broker ---
+        window.deleteBroker = function (index) {
+            const brokers = getBrokers();
+            brokers.splice(index, 1);
+            saveBrokers(brokers);
+        }
+
+        // --- Export ---
+        document.getElementById("exportBtn").addEventListener("click", () => {
+            const brokers = getBrokers();
+            if (!brokers.length) return alert("No brokers to export.");
+            const blob = new Blob([JSON.stringify(brokers, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "brokers.json";
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        // --- Import ---
+        document.getElementById("importBtn").addEventListener("click", () => {
+            document.getElementById("importFile").click();
+        });
+
+        document.getElementById("importFile").addEventListener("change", e => {
+            if (!e.target.files.length) return;
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = evt => {
+                try {
+                    const imported = JSON.parse(evt.target.result);
+                    if (!Array.isArray(imported)) throw new Error("Invalid file format");
+                    const current = getBrokers();
+                    const merged = [...imported, ...current];
+                    saveBrokers(merged);
+                    alert("Brokers imported successfully!");
+                } catch (err) {
+                    alert("Error importing file: " + err.message);
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        // --- Clear All (with password) ---
+        document.getElementById("clearAllBtn").addEventListener("click", () => {
+            const pass = prompt("Enter password to clear all brokers:");
+            if (pass === "sahiwalpk") {
+                localStorage.removeItem("brokers");
+                renderBrokers();
+                alert("All brokers cleared.");
+            } else if (pass !== null) {
+                alert("Wrong password!");
+            }
+        });
+
+        renderBrokers();
+
+        function updateUSATimes() {
+            const now = new Date();
+
+            const options = {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+            };
+
+            const pacific = now.toLocaleTimeString('en-US', { ...options, timeZone: 'America/Los_Angeles' });
+            const mountain = now.toLocaleTimeString('en-US', { ...options, timeZone: 'America/Denver' });
+            const central = now.toLocaleTimeString('en-US', { ...options, timeZone: 'America/Chicago' });
+            const eastern = now.toLocaleTimeString('en-US', { ...options, timeZone: 'America/New_York' });
+
+            document.getElementById('timezones').innerHTML = `
+    <span>🌅 Pacific: ${pacific}</span> |
+    <span>🏔️ Mountain: ${mountain}</span> |
+    <span>🌆 Central: ${central}</span> |
+    <span>🌃 Eastern: ${eastern}</span>
+  `;
+        }
+
+        // initial call + live update every second
+        updateUSATimes();
+        setInterval(updateUSATimes, 1000);
+
+    </script>
+</body>
+
+</html>
