@@ -315,9 +315,10 @@
         </div>
 
         <!-- 👇 this part stays on the far right -->
-        <div style="margin-left:auto; display:flex; gap:10px; align-items:center;">
-            <button id="brokersBtn" class="secondary">📋 Brokers Info</button>
-            <button id="themeToggle" class="secondary">🌙 Night Mode</button>
+        <div style="margin-left:auto; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button id="screenModeToggle" class="secondary">LCD: Small</button>
+            <button id="brokersBtn" class="secondary">Brokers Info</button>
+            <button id="themeToggle" class="secondary">Night Mode</button>
         </div>
     </div>
 
@@ -354,14 +355,30 @@
     <div id="savedLoads"></div>
 
     <script>
-        function parseChunk(chunk) {
+
+
+
+        function parseChunkSmall(chunk) {
             let rawLines = chunk.split(/\r?\n/).map(l => l.trim()).filter(l => l !== '');
 
             let rpmLine = rawLines.find(l => /^\$[\d,.]+.*\/mi/i.test(l));
             let rpm = rpmLine ? rpmLine.match(/\$([\d,.]+)/)[1] : '-';
+
             rawLines = rawLines.filter(l => !/^\$[\d,.]+.*\/mi/i.test(l));
 
-            const out = { price: '', mile: '', dh: '', PU: '', Del: '', puDate: '', weight: '', lengthType: '', brokerName: '', brokerContact: '', rpm: rpm };
+            const out = {
+                price: '',
+                mile: '',
+                dh: '',
+                PU: '',
+                Del: '',
+                puDate: '',
+                weight: '',
+                lengthType: '',
+                brokerName: '',
+                brokerContact: '',
+                rpm: rpm
+            };
 
             out.price = rawLines[0] || '';
             if (out.price === '-' || out.price === '' || out.price === '–') {
@@ -379,26 +396,125 @@
             out.lengthType = rawLines[12] || '';
             out.brokerName = rawLines[13] || '';
             out.brokerContact = rawLines[14] || '';
+
+            return out;
+        }
+
+        function isDateLine(line) {
+            return /^\d{1,2}\/\d{1,2}$/.test(line.trim());
+        }
+
+        function isDeadheadLine(line) {
+            return /^\(\d+\)$/.test(line.trim());
+        }
+
+        function isWeightLine(line) {
+            return /\b\d{1,3}(,\d{3})*\s*lbs\b/i.test(line.trim());
+        }
+
+        function isTrailerLine(line) {
+            return /\b\d+\s*ft\b/i.test(line.trim());
+        }
+
+        function isContactLine(line) {
+            const t = line.trim();
+            return /@/.test(t) || /^\(\d{3}\)\s*\d{3}-\d{4}$/.test(t);
+        }
+
+        function normalizePrice(line) {
+            const cleaned = (line || '').trim();
+            if (!cleaned || cleaned === '-' || cleaned === '–') return '$';
+            const digits = cleaned.replace(/[^0-9]/g, '');
+            return digits ? '$' + digits : '$';
+        }
+
+        function parseChunkLarge(chunk) {
+            let rawLines = chunk
+                .split(/\r?\n/)
+                .map(l => l.trim())
+                .filter(l =>
+                    l !== '' &&
+                    !/^[-]{4,}$/.test(l) &&
+                    !/^[–—-]$/.test(l)
+                );
+
+            let rpmLine = rawLines.find(l => /^\$[\d,.]+.*\/mi$/i.test(l));
+            let rpm = '-';
+
+            if (rpmLine) {
+                const rpmMatch = rpmLine.match(/\$([\d,.]+)/);
+                rpm = rpmMatch ? rpmMatch[1] : '-';
+            }
+
+            rawLines = rawLines.filter(l => l !== rpmLine);
+
+            const out = {
+                price: '',
+                mile: '',
+                dh: '',
+                PU: '',
+                Del: '',
+                puDate: '',
+                weight: '',
+                lengthType: '',
+                brokerName: '',
+                brokerContact: '',
+                rpm: rpm
+            };
+
+            out.price = normalizePrice(rawLines[0]);
+            out.mile = rawLines[1] || '';
+            out.PU = rawLines[2] || '';
+            out.dh = isDeadheadLine(rawLines[3] || '') ? rawLines[3].replace(/[()]/g, '') : '';
+            out.Del = rawLines[4] || '';
+            out.puDate = isDateLine(rawLines[5] || '') ? rawLines[5] : '';
+
+            const equipmentCode = rawLines[6] || '';
+            const trailerIndex = rawLines.findIndex(isTrailerLine);
+            const weightIndex = rawLines.findIndex(isWeightLine);
+            const fullIndex = rawLines.findIndex(l => /^full$/i.test(l));
+            const contactIndex = rawLines.findIndex(isContactLine);
+
+            if (weightIndex !== -1) {
+                out.weight = 'weight= ' + rawLines[weightIndex].replace(/[^0-9]/g, '') + ' lbs';
+            }
+
+            if (equipmentCode || trailerIndex !== -1) {
+                const typeParts = [];
+                if (equipmentCode) typeParts.push(equipmentCode);
+                if (trailerIndex !== -1) typeParts.push(rawLines[trailerIndex]);
+                out.lengthType = typeParts.join(' ');
+            }
+
+            if (fullIndex !== -1 && fullIndex + 1 < rawLines.length) {
+                out.brokerName = rawLines[fullIndex + 1] || '';
+            }
+
+            if (contactIndex !== -1) {
+                out.brokerContact = rawLines[contactIndex] || '';
+            }
+
             return out;
         }
 
         function formatOutput(parsed) {
             const lines = [];
             lines.push(parsed.price || '$');
-            if (parsed.mile) lines.push('Mile= ' + parsed.mile);
-            if (parsed.dh) lines.push('dh' + parsed.dh);
+            if (parsed.mile) lines.push('Loaded_Miles= ' + parsed.mile);
+            if (parsed.dh) lines.push('DeadHead= ' + parsed.dh);
             if (parsed.PU) lines.push(parsed.PU);
             if (parsed.Del) lines.push(parsed.Del);
             if (parsed.puDate) lines.push('Pu= ' + parsed.puDate + '--');
             lines.push('Del= ');
             lines.push('');
-            lines.push('COM= ');
+            lines.push('commodity= ');
             if (parsed.weight) lines.push(parsed.weight);
             if (parsed.lengthType) lines.push(parsed.lengthType);
             lines.push('');
             lines.push((parsed.brokerName || ''));
+                        lines.push('BrokerMC:');
+
             lines.push((parsed.brokerContact || ''));
-            lines.push('BrokerMC:');
             return lines.join('\n');
         }
 
@@ -421,6 +537,19 @@
                 let price = parseFloat(e.target.value);
                 document.getElementById('brokerRpm').innerText = (price && totalMiles) ? '$' + (price / totalMiles).toFixed(2) : '-';
             });
+        }
+
+        let lcdMode = localStorage.getItem('lcdMode') || 'small';
+
+        function applyLcdMode() {
+            const btn = document.getElementById('screenModeToggle');
+            if (btn) {
+                btn.textContent = lcdMode === 'large' ? 'LCD: Large' : 'LCD: Small';
+            }
+        }
+
+        function parseChunk(chunk) {
+            return lcdMode === 'large' ? parseChunkLarge(chunk) : parseChunkSmall(chunk);
         }
 
         function generateFormatted() {
@@ -487,6 +616,22 @@
             document.getElementById('customCalc').innerText = '-';
             document.getElementById('brokerRpm').innerText = '-';
         }
+
+
+        document.addEventListener('DOMContentLoaded', function () {
+    applyLcdMode();
+
+    const screenModeToggle = document.getElementById('screenModeToggle');
+    if (screenModeToggle) {
+        screenModeToggle.addEventListener('click', () => {
+            lcdMode = lcdMode === 'small' ? 'large' : 'small';
+            localStorage.setItem('lcdMode', lcdMode);
+            applyLcdMode();
+            updateOutput();
+        });
+    }
+});
+
 
         document.getElementById('saveBtn').addEventListener('click', (e) => {
             const text = document.getElementById('editableOutput').value.trim();
